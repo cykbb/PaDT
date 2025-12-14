@@ -14,14 +14,14 @@ import json
 if __name__ == "__main__":
 
     MODEL_PATH="PaDT-MLLM/PaDT_Pro_3B"
-    TEST_IMG_PATH="./imgs/000000368335.jpg"
+    TEST_IMG_PATH="/home/wenkai001/ssd/yukun/PaDT/eval/imgs/frame_000.jpg"
 
-
+    # 加载预训练模型
     model = PaDTForConditionalGeneration.from_pretrained(
         MODEL_PATH,
         torch_dtype=torch.bfloat16,
         attn_implementation="flash_attention_2",
-        device_map={"": 0}
+        device_map={"": 5}
     )
 
     processor = AutoProcessor.from_pretrained(
@@ -32,16 +32,20 @@ if __name__ == "__main__":
 
     # Open Vocabulary Detection Prompt
     # prompt = """Please carefully check the image and detect the following objects: ["person", "bicycle", "car", "motorcycle", "airplane", "bus", "train", "truck", "boat", "traffic light", "fire hydrant", "stop sign", "parking meter", "bench", "bird", "cat", "dog", "horse", "sheep", "cow", "elephant", "bear", "zebra", "giraffe", "backpack", "umbrella", "handbag", "tie", "suitcase", "frisbee", "skis", "snowboard", "sports ball", "kite", "baseball bat", "baseball glove", "skateboard", "surfboard", "tennis racket", "bottle", "wine glass", "cup", "fork", "knife", "spoon", "bowl", "banana", "apple", "sandwich", "orange", "broccoli", "carrot", "hot dog", "pizza", "donut", "cake", "chair", "couch", "potted plant", "bed", "dining table", "toilet", "tv", "laptop", "mouse", "remote", "keyboard", "cell phone", "microwave", "oven", "toaster", "sink", "refrigerator", "book", "clock", "vase", "scissors", "teddy bear", "hair drier", "toothbrush"]."""
-
-    # Referring Expression Comprehension Prompt
+    
+    # Referring Expression Comprehension Prompt - 同时检测两个物体
+    # prompt = """Please carefully check the image and detect the objects these sentences describe: "The black bowl" and "The plate"."""
+    #prompt = """Please carefully check the image and detect the following objects: "The black bowl between the plate and the ramekin ". """
+    prompt = """Please carefully check the image and detect the following objects: "Rust-colored edge plate". """
+    # 其他示例
     # prompt = """Please carefully check the image and detect the object this sentence describes: "A red car"."""
     # prompt = """Please carefully check the image and detect the object this sentence describes: "A black car"."""
     # prompt = """Please carefully check the image and detect the object this sentence describes: "A white car"."""
     # prompt = """Please carefully check the image and detect the object this sentence describes: "The horse between two cars"."""
-    prompt = """Please carefully check the image and detect the object this sentence describes: "The car is on the left side of the horse"."""
+    # prompt = """Please carefully check the image and detect the object this sentence describes: "The car is on the left side of the horse"."""
 
     # Referring Image Captioning Prompt
-    # prompt = "Please describe this image."
+    # prompt = """Please describe this image."""
 
     message = [
         {
@@ -79,7 +83,7 @@ if __name__ == "__main__":
         padding_side="left",
         return_tensors="pt",
         add_special_tokens=False
-    ).to("cuda:0")
+    ).to("cuda:5")
 
     with torch.inference_mode():
         # !important
@@ -95,7 +99,7 @@ if __name__ == "__main__":
         # extract Visual Reference Tokens within the sequence and their corresponding hidden features
         completions, feats, labels, vrts, vrts_feats = parseVRTintoCompletion(processor, completion_ids, generate_returned_result['hidden_states'], torch.Tensor([False]))
 
-        with open('./outputs/demo/completion.txt', 'w') as f:
+        with open('/home/wenkai001/ssd/yukun/PaDT/eval/outputs/demo/completion_plate.txt', 'w') as f:
             f.write('Prompt: ' + text + '\n')
             f.write('Completion: ' + completions[0] + '\n')
         
@@ -109,8 +113,31 @@ if __name__ == "__main__":
         pred_labels = sum(labels, [])
         pred_vrts = sum(vrts, [])
         pred_masks = decoded_list['pred_mask']
+        
+        # Check if any objects were detected
+        if len(decoded_list['pred_mask_valid_hw']) == 0:
+            print("No objects detected!")
+            print(f"Completion text: {completions[0]}")
+            exit(0)
+        
         pred_mask_valid_hws = torch.stack([decoded_list['pred_mask_valid_hw'][0], decoded_list['pred_mask_valid_hw'][1]], dim=-1)
         box_2_sample_idx = decoded_list['sample_idx']
+        
+        print(f"Detected Labels: {pred_labels}")
+        print(f"Number of boxes: {len(pred_boxes)}")
+        print(f"Number of labels: {len(pred_labels)}")
+        print("\n=== Bounding Box Details ===")
+        for idx, (box, score, label) in enumerate(zip(pred_boxes, pred_scores, pred_labels)):
+            print(f"\nObject {idx+1}: '{label}'")
+            print(f"  Normalized bbox [cx, cy, w, h]: [{box[0].item():.4f}, {box[1].item():.4f}, {box[2].item():.4f}, {box[3].item():.4f}]")
+            print(f"  Confidence score: {score.item():.4f}")
+            # 转换为 [x1, y1, x2, y2] 格式
+            x1 = (box[0] - box[2]/2).item()
+            y1 = (box[1] - box[3]/2).item()
+            x2 = (box[0] + box[2]/2).item()
+            y2 = (box[1] + box[3]/2).item()
+            print(f"  Normalized bbox [x1, y1, x2, y2]: [{x1:.4f}, {y1:.4f}, {x2:.4f}, {y2:.4f}]")
+        print("="*40 + "\n")
 
     # draw figure
     image = cv2.imread(TEST_IMG_PATH)
@@ -139,7 +166,9 @@ if __name__ == "__main__":
     r, g, b = np.split(colors, 3, axis=-1)
     colors = np.concatenate([b, g, r], axis=-1)
 
+    print(f"Starting to draw {len(pred_boxes)} boxes...")
     for idx, (box, score, label, mask, mask_hw, sample_idx, vrt) in enumerate(zip(pred_boxes, pred_scores, pred_labels, pred_masks, pred_mask_valid_hws, box_2_sample_idx, pred_vrts)):
+        print(f"  Drawing box {idx+1}/{len(pred_boxes)} - label: '{label}'")
         ## box
         # predbox: [cx, cy, w, h] -> [x, y, w, h], value: [0, 1]
         eval_box = (max(box[0].item() - box[2].item() / 2, 0), max(box[1].item() - box[3].item() / 2, 0), min(box[2].item(), 1), min(box[3].item(), 1))
@@ -171,6 +200,12 @@ if __name__ == "__main__":
             vrt_seg[int(vrt_y * 28): int((vrt_y + 1) * 28), int(vrt_x * 28): int((vrt_x + 1) * 28), :] = colors[idx % 5]
             cv2.putText(vrt_seg, '%s' % (vrt_idx), (vrt_x * 28 + 0, vrt_y * 28 + 14), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (0, 0, 0), 1, cv2.LINE_AA)
     
-    cv2.imwrite('./outputs/demo/mask_seg.png', mask_seg)
-    cv2.imwrite('./outputs/demo/pred_box.png', image)
-    cv2.imwrite('./outputs/demo/vrt_seg.png', vrt_seg * 0.6 + image * 0.4)
+    print("Finished drawing, now saving images...")
+    cv2.imwrite('./eval/outputs/demo/mask_seg_plate.png', mask_seg)
+    print("Saved mask_seg_plate.png")
+    cv2.imwrite('./eval/outputs/demo/pred_box_plate.png', image)
+    print("Saved pred_box_plate.png")
+    vis_result = vrt_seg * 0.6 + image * 0.4
+    cv2.imwrite('./eval/outputs/demo/vrt_seg_plate.png', vis_result.astype(np.uint8))
+    print("Saved vrt_seg_plate.png")
+    print("All images saved successfully!")

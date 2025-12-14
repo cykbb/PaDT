@@ -3,7 +3,7 @@ export REPO_HOME="${PROJECT_ROOT}"
 echo "REPO_HOME: $REPO_HOME"
 # Change the data_paths and image_folders to your own data
 # data_paths="${REPO_HOME}/dataset/ReferringImageCaptioning/processed/ric_instances_train2017.json" 
-data_paths="PaDT-MLLM/ReferringImageCaptioning/ric_instances_train2017.json"
+data_paths="${REPO_HOME}/dataset_hf/ReferringImageCaptioning/ric_instances_train2017.json"
 image_folders="${REPO_HOME}/dataset/coco/train2017"
 
 model_path="Qwen/Qwen2.5-VL-3B-Instruct"
@@ -18,19 +18,19 @@ mkdir -p ${REPO_HOME}/runs/${EXP_NAME}/log
 export LOG_PATH="${REPO_HOME}/runs/${EXP_NAME}/log/debug_log.$(date +%Y-%m-%d-%H-%M-%S).txt"
 
 
-CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 torchrun --nproc_per_node="8" \
+CUDA_VISIBLE_DEVICES=3 torchrun --nproc_per_node="1" \
     --nnodes="1" \
     --node_rank="0" \
     --master_addr="127.0.0.1" \
     --master_port="12349" \
   sft_train.py \
     --output_dir ${REPO_HOME}/checkpoints/ours/sft/${EXP_NAME} \
-    --resume_from_checkpoint true \
+    --resume_from_checkpoint false \
     --model_name_or_path $model_path \
     --data_file_paths $data_paths \
     --image_folders $image_folders \
-    --per_device_train_batch_size 16 \
-    --gradient_accumulation_steps 1 \
+    --per_device_train_batch_size 1 \
+    --gradient_accumulation_steps 32 \
     --gradient_checkpointing true \
     --logging_steps 1 \
     --num_train_epochs 4 \
@@ -40,7 +40,9 @@ CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 torchrun --nproc_per_node="8" \
     --data_seed 42 \
     --save_steps 100 \
     --learning_rate 2e-5 \
-    --report_to wandb \
+    --report_to none \
     --deepspeed ${REPO_HOME}/src/PaDT/local_scripts/zero3.json
 
 echo "Training completed for ${EXP_NAME}"
+
+

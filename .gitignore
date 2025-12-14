@@ -4,3 +4,6 @@ dataset
 *.egg-info
 __pycache__
 wandb
+dataset_hf/
+eval/outputs/
+*.log

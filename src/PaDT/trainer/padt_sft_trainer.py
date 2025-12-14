@@ -332,7 +332,7 @@ class PaDTSFTTrainer(Trainer):
             raise ValueError("The PaDTTrainer does not support returning outputs")
 
         prompt_text = [self.processing_class.apply_chat_template(i['prompt'], tokenize=False, add_generation_prompt=True) for i in inputs]
-        
+        print("prompt_text:", prompt_text)
         images = []
         completions = []
         solutions = []
@@ -410,6 +410,7 @@ class PaDTSFTTrainer(Trainer):
                 'objects': new_objs
             })
             completions.append(completion_with_vrt + self.processing_class.tokenizer.eos_token)
+            print("completions:", completions)
 
         # tokenizing
         prompt_inputs = self.processing_class(
@@ -420,6 +421,7 @@ class PaDTSFTTrainer(Trainer):
             padding_side='left',
             add_special_tokens=False
         )
+        print("prompt_inputs:", prompt_inputs)
         prompt_inputs = super()._prepare_inputs(prompt_inputs)
         prompt_ids, prompt_mask = prompt_inputs["input_ids"], prompt_inputs["attention_mask"]
         batch_size = prompt_ids.size(0)
@@ -436,6 +438,7 @@ class PaDTSFTTrainer(Trainer):
             padding_side='right',
             add_special_tokens=False
         )
+        print("completion_inputs:", completion_inputs)
         completion_inputs = super()._prepare_inputs(completion_inputs)
         completion_ids, completion_mask = completion_inputs["input_ids"], completion_inputs["attention_mask"]
 
